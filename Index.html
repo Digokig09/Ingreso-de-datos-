@@ -267,6 +267,7 @@
     <script src="config.js"></script>
     <script>
         let usuarioActual = null;
+        let guardandoRegistro = false;
 
         function mostrarAppTrabajador(email) {
             usuarioActual = email;
@@ -437,6 +438,11 @@
         }
 
         async function handleInsert(formElement, tableName) {
+            if (guardandoRegistro) return;
+
+            const submitBtn = formElement.querySelector('button[type="submit"]');
+            const textoOriginalBtn = submitBtn ? submitBtn.innerText : '';
+
             if (!usuarioActual) {
                 alert('Debes iniciar sesión con un usuario para subir información.');
                 return;
@@ -445,45 +451,60 @@
                 alert('Por favor selecciona primero el Tipo de Almacén y el Centro de Distribución.');
                 return;
             }
-            if (tableName === 'cenis_cancelaciones') {
-                const permitido = await verificarLimiteCancelacion(centroSel.value);
-                if (!permitido) return;
+
+            guardandoRegistro = true;
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerText = 'Guardando...';
             }
 
-            const formData = new FormData(formElement);
-            const payload = Object.fromEntries(formData.entries());
-
-            Object.keys(payload).forEach(k => {
-                if (k.startsWith('monto_') && payload[k] === '') payload[k] = 0;
-                if (payload[k] === '') payload[k] = null;
-            });
-
-            payload.fecha = payload.fecha_registro_manual;
-            payload.fecha_registro_servidor = new Date().toISOString();
-            payload.registrado_por = usuarioActual;
-            payload.tipo_almacen = tipoSel.value;
-            payload.centro_distribucion = centroSel.value;
-            payload.pais = paisInput.value || 'México';
-
-            if (tableName === 'cenis_cancelaciones') {
-                const duplicada = await existeVentaCancelada(payload.num_venta);
-                if (duplicada) {
-                    mostrarAlertaDuplicado(
-                        `¡Alerta! El número de nota de venta "${payload.num_venta}" ya existe en cancelaciones. No se agregó el registro.`
-                    );
-                    return;
+            try {
+                if (tableName === 'cenis_cancelaciones') {
+                    const permitido = await verificarLimiteCancelacion(centroSel.value);
+                    if (!permitido) return;
                 }
-                ocultarAlertaDuplicado();
-            }
 
-            const { error } = await supabaseClient.from(tableName).insert([payload]);
-            if (error) {
-                alert('Error al guardar en Supabase: ' + error.message);
-            } else {
-                alert('Registro guardado exitosamente.');
-                formElement.reset();
-                calcTotalCancel();
-                calcTotalCambio();
+                const formData = new FormData(formElement);
+                const payload = Object.fromEntries(formData.entries());
+
+                Object.keys(payload).forEach(k => {
+                    if (k.startsWith('monto_') && payload[k] === '') payload[k] = 0;
+                    if (payload[k] === '') payload[k] = null;
+                });
+
+                payload.fecha = payload.fecha_registro_manual;
+                payload.fecha_registro_servidor = new Date().toISOString();
+                payload.registrado_por = usuarioActual;
+                payload.tipo_almacen = tipoSel.value;
+                payload.centro_distribucion = centroSel.value;
+                payload.pais = paisInput.value || 'México';
+
+                if (tableName === 'cenis_cancelaciones') {
+                    const duplicada = await existeVentaCancelada(payload.num_venta);
+                    if (duplicada) {
+                        mostrarAlertaDuplicado(
+                            `¡Alerta! El número de nota de venta "${payload.num_venta}" ya existe en cancelaciones. No se agregó el registro.`
+                        );
+                        return;
+                    }
+                    ocultarAlertaDuplicado();
+                }
+
+                const { error } = await supabaseClient.from(tableName).insert([payload]);
+                if (error) {
+                    alert('Error al guardar en Supabase: ' + error.message);
+                } else {
+                    alert('Registro guardado exitosamente.');
+                    formElement.reset();
+                    calcTotalCancel();
+                    calcTotalCambio();
+                }
+            } finally {
+                guardandoRegistro = false;
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerText = textoOriginalBtn;
+                }
             }
         }
 
